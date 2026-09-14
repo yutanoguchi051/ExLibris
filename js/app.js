@@ -50,6 +50,13 @@
     }
     if (state.sort === 'year') {
       list.sort((a, b) => (b.year || '').localeCompare(a.year || ''));
+    } else if (state.sort === 'ndlc') {
+      list.sort((a, b) => {
+        if (!a.ndlc && !b.ndlc) return 0;
+        if (!a.ndlc) return 1;
+        if (!b.ndlc) return -1;
+        return a.ndlc.localeCompare(b.ndlc);
+      });
     } else {
       list.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ja'));
     }
@@ -85,10 +92,13 @@
         main.appendChild(meta);
       }
 
-      if (book.isbn) {
+      const idParts = [];
+      if (book.isbn) idParts.push('ISBN: ' + book.isbn);
+      if (book.ndlc) idParts.push('NDLC: ' + book.ndlc);
+      if (idParts.length) {
         const isbnEl = document.createElement('div');
         isbnEl.className = 'book-isbn';
-        isbnEl.textContent = 'ISBN: ' + book.isbn;
+        isbnEl.textContent = idParts.join(' ・ ');
         main.appendChild(isbnEl);
       }
 
@@ -119,10 +129,12 @@
     state.sort = mode;
     el('sort-title-btn').classList.toggle('active', mode === 'title');
     el('sort-year-btn').classList.toggle('active', mode === 'year');
+    el('sort-ndlc-btn').classList.toggle('active', mode === 'ndlc');
     render();
   }
   el('sort-title-btn').addEventListener('click', () => setSort('title'));
   el('sort-year-btn').addEventListener('click', () => setSort('year'));
+  el('sort-ndlc-btn').addEventListener('click', () => setSort('ndlc'));
 
   function updateLastUpdated() {
     let latest = null;

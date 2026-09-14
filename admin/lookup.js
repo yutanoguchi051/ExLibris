@@ -91,7 +91,20 @@ async function lookupNDL(isbn) {
     (dateEl && dateEl.textContent.match(/\d{4}/));
   const year = yearMatch ? yearMatch[0] : null;
 
-  return { title, author, year };
+  // NDLC（国立国会図書館分類）は dcterms:subject の rdf:resource が
+  // .../class/ndlc/XXXX の形式になっている
+  let ndlc = null;
+  const subjects = doc.getElementsByTagName('dcterms:subject');
+  for (const subj of subjects) {
+    const resource = subj.getAttribute('rdf:resource') || '';
+    const m = resource.match(/\/class\/ndlc\/([A-Za-z0-9.]+)/);
+    if (m) {
+      ndlc = m[1];
+      break;
+    }
+  }
+
+  return { title, author, year, ndlc };
 }
 
 async function lookupIsbn(isbnRaw) {
@@ -100,7 +113,7 @@ async function lookupIsbn(isbnRaw) {
     throw new Error('ISBNの形式が正しくありません');
   }
 
-  const book = { isbn, title: null, author: null, year: null, source: null };
+  const book = { isbn, title: null, author: null, year: null, ndlc: null, source: null };
 
   try {
     const ndl = await lookupNDL(isbn);
@@ -108,6 +121,7 @@ async function lookupIsbn(isbnRaw) {
       book.title = ndl.title;
       book.author = ndl.author;
       book.year = ndl.year;
+      book.ndlc = ndl.ndlc;
       book.source = 'ndl';
     }
   } catch (e) {

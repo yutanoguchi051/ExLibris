@@ -24,7 +24,12 @@
         [b.title, b.author, b.isbn, ...(b.tags || [])].some((v) => (v || '').toLowerCase().includes(q))
       );
     }
-    list.sort((a, b) => (a.title || '').localeCompare(b.title || '', 'ja'));
+    list.sort((a, b) => {
+      if (!a.year && !b.year) return 0;
+      if (!a.year) return -1;
+      if (!b.year) return 1;
+      return a.year.localeCompare(b.year);
+    });
     return list;
   }
 
@@ -35,7 +40,7 @@
     tbody.innerHTML = '';
     list.forEach((book) => {
       const tr = document.createElement('tr');
-      [book.title, book.author, book.year, book.isbn].forEach((val) => {
+      [book.title, book.author, book.year, book.isbn, book.ndlc].forEach((val) => {
         const td = document.createElement('td');
         td.textContent = val || '';
         tr.appendChild(td);
@@ -103,6 +108,7 @@
     el('field-title').value = data.title || '';
     el('field-author').value = data.author || '';
     el('field-year').value = data.year || '';
+    el('field-ndlc').value = data.ndlc || '';
     el('field-tags').value = '';
     el('book-form').classList.remove('hidden');
     el('field-title').focus();
@@ -122,6 +128,7 @@
       title: el('field-title').value.trim(),
       author: el('field-author').value.trim(),
       year: el('field-year').value.trim(),
+      ndlc: el('field-ndlc').value.trim(),
       tags: parseTags(el('field-tags').value),
     };
     const statusEl = el('lookup-status');
@@ -158,6 +165,7 @@
     el('detail-title').value = book.title || '';
     el('detail-author').value = book.author || '';
     el('detail-year').value = book.year || '';
+    el('detail-ndlc').value = book.ndlc || '';
     el('detail-tags').value = (book.tags || []).join(', ');
     el('detail-status').textContent = '';
     el('detail-modal').classList.remove('hidden');
@@ -174,6 +182,7 @@
       title: el('detail-title').value.trim(),
       author: el('detail-author').value.trim(),
       year: el('detail-year').value.trim(),
+      ndlc: el('detail-ndlc').value.trim(),
       tags: parseTags(el('detail-tags').value),
     };
     try {

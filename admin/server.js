@@ -131,6 +131,7 @@ const server = http.createServer(async (req, res) => {
         title,
         author: normalizeField(body.author),
         year: normalizeField(body.year),
+        ndlc: normalizeField(body.ndlc),
         tags: Array.isArray(body.tags) ? body.tags.filter(Boolean) : [],
         created_at: now,
         updated_at: now,
@@ -150,7 +151,7 @@ const server = http.createServer(async (req, res) => {
       if (idx === -1) return sendJson(res, 404, { error: '見つかりません' });
 
       const patch = {};
-      ['isbn', 'title', 'author', 'year'].forEach((f) => {
+      ['isbn', 'title', 'author', 'year', 'ndlc'].forEach((f) => {
         if (f in body) patch[f] = normalizeField(body[f]);
       });
       if (patch.title === null) {
