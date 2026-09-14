@@ -1,8 +1,11 @@
 // ISBNから書誌情報を取得する（ブラウザから直接APIを呼び出す）。
-// 1) openBD（日本語書籍向け、CORS対応・キー不要）
-// 2) 見つからない項目は Google Books API で補完
+// 1) 国立国会図書館サーチ（NDL SRU、CORS対応・キー不要）を最優先
+// 2) 見つからなければ openBD（日本語書籍向け）
+// 3) それでも見つからなければ Google Books API
 // 必要なのは タイトル・著者・発行年 のみなので、発行日文字列からは年だけを取り出す。
 
+const NDL_SRU_URL =
+  'https://ndlsearch.ndl.go.jp/api/sru?operation=searchRetrieve&recordSchema=dcndl&recordPacking=xml&maximumRecords=1&query=isbn=';
 const OPENBD_URL = 'https://api.openbd.jp/v1/get?isbn=';
 const GOOGLE_BOOKS_URL = 'https://www.googleapis.com/books/v1/volumes?q=isbn:';
 
@@ -51,6 +54,46 @@ function cleanContributorToken(token) {
   return t;
 }
 
+// NDLのdc:creatorは「斎藤康毅 著」のように末尾に役割語が付く。
+// 「訳」を含む役割（訳・共訳・編訳など）は残し、それ以外（著・編・共著など）は削除する。
+function cleanNdlCreator(raw) {
+  const t = (raw || '').trim();
+  // 役割語は「著」「[著]」「(編著)」のように角括弧・丸括弧で囲まれることがある
+  const m = t.match(/^(.*?)[\s　]*[[［(（]?(著|編著|共著|編|訳|共訳|編訳)[\]］)）]?$/);
+  if (!m) return t || null;
+  const name = m[1].trim();
+  const role = m[2];
+  return (role.includes('訳') ? `${name}${role}` : name) || null;
+}
+
+async function lookupNDL(isbn) {
+  const res = await fetch(NDL_SRU_URL + encodeURIComponent(isbn));
+  if (!res.ok) return null;
+  const text = await res.text();
+  const doc = new DOMParser().parseFromString(text, 'text/xml');
+  if (doc.getElementsByTagName('parsererror').length) return null;
+
+  const numberOfRecords = doc.getElementsByTagName('numberOfRecords')[0];
+  if (!numberOfRecords || numberOfRecords.textContent === '0') return null;
+
+  const titleEl = doc.getElementsByTagName('dcterms:title')[0];
+  const title = titleEl ? titleEl.textContent.trim() : '';
+  if (!title) return null;
+
+  const creators = Array.from(doc.getElementsByTagName('dc:creator'))
+    .map((el) => cleanNdlCreator(el.textContent))
+    .filter(Boolean);
+  const author = creators.length ? creators.join('，') : null;
+
+  const issuedEl = doc.getElementsByTagName('dcterms:issued')[0];
+  const dateEl = doc.getElementsByTagName('dcterms:date')[0];
+  const yearMatch = (issuedEl && issuedEl.textContent.match(/\d{4}/)) ||
+    (dateEl && dateEl.textContent.match(/\d{4}/));
+  const year = yearMatch ? yearMatch[0] : null;
+
+  return { title, author, year };
+}
+
 async function lookupIsbn(isbnRaw) {
   const isbn = normalizeIsbn(isbnRaw);
   if (!isbn) {
@@ -60,19 +103,33 @@ async function lookupIsbn(isbnRaw) {
   const book = { isbn, title: null, author: null, year: null, source: null };
 
   try {
-    const res = await fetch(OPENBD_URL + encodeURIComponent(isbn));
-    if (res.ok) {
-      const data = await res.json();
-      if (data && data[0]) {
-        const summary = data[0].summary || {};
-        book.title = summary.title || null;
-        book.author = cleanAuthorName(summary.author);
-        book.year = extractYear(summary.pubdate);
-        book.source = 'openbd';
-      }
+    const ndl = await lookupNDL(isbn);
+    if (ndl) {
+      book.title = ndl.title;
+      book.author = ndl.author;
+      book.year = ndl.year;
+      book.source = 'ndl';
     }
   } catch (e) {
-    // ネットワークエラー時はGoogle Booksのみで続行
+    // NDLに到達できない場合はopenBD/Google Booksで続行
+  }
+
+  if (!book.title) {
+    try {
+      const res = await fetch(OPENBD_URL + encodeURIComponent(isbn));
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data[0]) {
+          const summary = data[0].summary || {};
+          book.title = summary.title || null;
+          book.author = cleanAuthorName(summary.author);
+          book.year = extractYear(summary.pubdate);
+          book.source = 'openbd';
+        }
+      }
+    } catch (e) {
+      // ネットワークエラー時はGoogle Booksのみで続行
+    }
   }
 
   if (!book.title) {
