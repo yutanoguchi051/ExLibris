@@ -66,8 +66,37 @@ function cleanNdlCreator(raw) {
   return (role.includes('訳') ? `${name}${role}` : name) || null;
 }
 
+// NDLはバッチアクセス直後などに一時的なレート制限(429)を返すことがある。
+// ブラウザ側ではNDLが429にCORSヘッダーを付けないため「ネットワークエラー」としてしか
+// 見えず、ステータスコードで判別できない。そのため429かどうかにかかわらず、
+// fetch自体が失敗した場合も含めて間隔を空けながら複数回リトライする。
+async function fetchWithRetry(url, { timeoutMs = 8000, retries = 4 } = {}) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timer);
+      if (res.status === 429 && attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
+        continue;
+      }
+      return res;
+    } catch (e) {
+      clearTimeout(timer);
+      lastErr = e;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1000 * Math.pow(2, attempt))); // 1s,2s,4s,8s...
+        continue;
+      }
+    }
+  }
+  throw lastErr || new Error('リクエストに失敗しました');
+}
+
 async function lookupNDL(isbn) {
-  const res = await fetch(NDL_SRU_URL + encodeURIComponent(isbn));
+  const res = await fetchWithRetry(NDL_SRU_URL + encodeURIComponent(isbn));
   if (!res.ok) return null;
   const text = await res.text();
   const doc = new DOMParser().parseFromString(text, 'text/xml');
