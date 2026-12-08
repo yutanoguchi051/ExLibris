@@ -95,6 +95,13 @@ async function fetchWithRetry(url, { timeoutMs = 8000, retries = 4 } = {}) {
   throw lastErr || new Error('リクエストに失敗しました');
 }
 
+function isInsidePartInformation(el) {
+  for (let p = el.parentNode; p && p.nodeType === 1; p = p.parentNode) {
+    if (p.nodeName === 'dcndl:partInformation') return true;
+  }
+  return false;
+}
+
 async function lookupNDL(isbn) {
   const res = await fetchWithRetry(NDL_SRU_URL + encodeURIComponent(isbn));
   if (!res.ok) return null;
@@ -109,9 +116,18 @@ async function lookupNDL(isbn) {
   const title = titleEl ? titleEl.textContent.trim() : '';
   if (!title) return null;
 
-  const creators = Array.from(doc.getElementsByTagName('dc:creator'))
-    .map((el) => cleanNdlCreator(el.textContent))
-    .filter(Boolean);
+  // 論文集などでは各章（dcndl:partInformation）にも dc:creator があるので、
+  // 章の執筆者は除き、本全体の著者（BibResource直下の dc:creator）だけを使う。
+  // 「橋本健二, 浅川達人 編著」のように1要素に複数人が入るので、人ごとに分けて重複を除く。
+  const creators = [];
+  for (const el of Array.from(doc.getElementsByTagName('dc:creator'))) {
+    if (isInsidePartInformation(el)) continue;
+    const cleaned = cleanNdlCreator(el.textContent);
+    if (!cleaned) continue;
+    for (const name of cleaned.split(/\s*[,，]\s*/)) {
+      if (name && !creators.includes(name)) creators.push(name);
+    }
+  }
   const author = creators.length ? creators.join('，') : null;
 
   const issuedEl = doc.getElementsByTagName('dcterms:issued')[0];
